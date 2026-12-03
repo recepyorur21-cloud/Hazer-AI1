@@ -3,10 +3,13 @@ package com.hazer.assistant
 
 import android.app.Activity
 import android.os.Bundle
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
 import android.speech.tts.TextToSpeech
-import android.content.Intent
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,6 +22,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var speech: SpeechRecognizer
     private lateinit var tts: TextToSpeech
     private lateinit var status: TextView
+
+    private val permissionCode = 101
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,16 +43,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         title.gravity = Gravity.CENTER
 
         status = TextView(this)
-        status.text = "Asistan hazır"
+        status.text = "Merhaba, ben Hazer."
         status.textSize = 20f
         status.setTextColor(Color.WHITE)
         status.gravity = Gravity.CENTER
 
         val button = Button(this)
-        button.text = "HAZER'İ KONUŞTUR"
+        button.text = "KONUŞMAYA BAŞLA"
 
         button.setOnClickListener {
-            startListening()
+            checkMicrophonePermission()
         }
 
         layout.addView(title)
@@ -55,10 +60,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         layout.addView(button)
 
         setContentView(layout)
-
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            speech = SpeechRecognizer.createSpeechRecognizer(this)
-        }
     }
 
     override fun onInit(result: Int) {
@@ -67,18 +68,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun startListening() {
-        if (!::speech.isInitialized) return
+    private fun checkMicrophonePermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        intent.putExtra(
-            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                permissionCode
+            )
+        } else {
+            startListening()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode, permissions, grantResults
         )
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
 
-        speech.setRecognitionListener(object :
-            android.speech.RecognitionListener {
+        if (requestCode == permissionCode &&
+            grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+            startListening()
+        } else {
+            status.text = "Mikrofon izni gerekli."
+        }
+    }
+
+    private fun startListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            status.text = "Ses tanıma kullanılamıyor."
+            return
+        }
+
+        if (!::speech.isInitialized) {
+            speech = SpeechRecognizer.createSpeechRecognizer(this)
+        }
+
+        speech.setRecognitionListener(object : RecognitionListener {
 
             override fun onReadyForSpeech(params: Bundle?) {
                 status.text = "Seni dinliyorum..."
@@ -88,13 +120,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val words = results?.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION
                 )
+
                 val command = words?.firstOrNull() ?: ""
-                status.text = command
                 answer(command)
             }
 
             override fun onError(error: Int) {
-                status.text = "Tekrar deneyebilirsin."
+                status.text = "Ses algılanamadı. Tekrar dene."
             }
 
             override fun onBeginningOfSpeech() {}
@@ -105,10 +137,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        intent.putExtra(
+            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+        )
+        intent.putExtra(
+            RecognizerIntent.EXTRA_LANGUAGE,
+            "tr-TR"
+        )
+
         speech.startListening(intent)
     }
 
     private fun answer(command: String) {
+
         val response = when {
             command.contains("merhaba", true) ->
                 "Merhaba, ben Hazer."
@@ -120,17 +163,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 "Benim adım Hazer."
 
             command.contains("saat", true) ->
-                "Şu an saat " +
-                java.text.SimpleDateFormat(
+                "Saat " + java.text.SimpleDateFormat(
                     "HH:mm", Locale.getDefault()
                 ).format(java.util.Date())
 
             else ->
-                "Seni dinledim. Bu komutu henüz öğrenmedim."
+                "Komutunu henüz öğrenmedim."
         }
 
         status.text = response
-        tts.speak(response, TextToSpeech.QUEUE_FLUSH, null, "hazer")
+
+        tts.speak(
+            response,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "hazer"
+        )
     }
 
     override fun onDestroy() {
